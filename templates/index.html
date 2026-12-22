@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Localizator - Buscador DGT</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; background: #f7f7f8; }
+    h1 { color: #333; }
+    form { background: #fff; padding: 1.25rem; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.15); max-width: 560px; }
+    label { display: inline-block; width: 90px; font-weight: 600; }
+    input { margin: .3rem 1rem .3rem 0; padding: .4rem .6rem; border: 1px solid #bbb; border-radius: 4px; width: 300px; }
+    button { margin-top: .8rem; padding: .5rem 1.4rem; background: #1a56db; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+    button:hover { background: #1447b0; }
+    .error { color: #b91c1c; background: #fee2e2; padding: .6rem 1rem; border-radius: 4px; max-width: 560px; }
+    table { border-collapse: collapse; background: #fff; margin-top: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+    th, td { padding: .45rem .9rem; border: 1px solid #ddd; text-align: left; }
+    th { background: #eef2ff; }
+    .info { margin-top: 1rem; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Localizator — Buscador DGT</h1>
+
+  <form method="post" action="/buscar">
+    <div><label for="nombre">Nombre</label><input id="nombre" name="nombre" value="{{ nombre }}"></div>
+    <div><label for="apellido1">Apellido 1</label><input id="apellido1" name="apellido1" value="{{ apellido1 }}"></div>
+    <div><label for="apellido2">Apellido 2</label><input id="apellido2" name="apellido2" value="{{ apellido2 }}"></div>
+    <div><label for="matricula">Matrícula</label><input id="matricula" name="matricula" value="{{ matricula }}"></div>
+    <button type="submit">Buscar</button>
+  </form>
+
+  {% if let Some(msg) = error %}
+    <p class="error">{{ msg }}</p>
+  {% endif %}
+
+  {% if buscado %}
+    <p class="info">
+      {{ resultados.len() }} registro(s) mostrados
+      {% if truncado %}(resultado truncado a 200 filas; afina los criterios){% endif %}
+    </p>
+    {% if resultados.len() > 0 %}
+    <table>
+      <tr><th>Matrícula</th><th>Nombre</th><th>Apellido 1</th><th>Apellido 2</th><th>Marca</th><th>Modelo</th><th>Provincia</th></tr>
+      {% for r in resultados %}
+      <tr>
+        <td><strong>{{ r.matricula }}</strong></td>
+        <td>{{ r.nombre.as_deref().unwrap_or("-") }}</td>
+        <td>{{ r.apellido1.as_deref().unwrap_or("-") }}</td>
+        <td>{{ r.apellido2.as_deref().unwrap_or("-") }}</td>
+        <td>{{ r.marca.as_deref().unwrap_or("-") }}</td>
+        <td>{{ r.modelo.as_deref().unwrap_or("-") }}</td>
+        <td>{{ r.provincia.as_deref().unwrap_or("-") }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+  {% endif %}
+</body>
+</html>

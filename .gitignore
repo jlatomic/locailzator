@@ -1,0 +1,6 @@
+# Todo se versiona excepto el contenido del directorio data (ficheros DGT, varios GB)
+data/*
+!data/.gitkeep
+
+# Artefactos de compilación de Rust (generados, ~GB)
+/target
