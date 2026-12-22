@@ -38,6 +38,12 @@ struct Registro {
     provincia: Option<String>,
     #[serde(rename = "MUNICIPIO")]
     municipio: Option<String>,
+    #[serde(rename = "LOCALIDAD")]
+    localidad: Option<String>,
+    #[serde(rename = "DOMICILIO_FISCAL")]
+    domicilio_fiscal: Option<String>,
+    #[serde(rename = "CODIGO_POSTAL")]
+    codigo_postal: Option<String>,
     #[serde(rename = "FECHA_MATRICULACION")]
     fecha_matriculacion: Option<String>,
 }
@@ -191,7 +197,8 @@ fn main() -> Result<()> {
         .copy_in(
             "COPY dgt.vehiculo_stage \
              (matricula, nombre, apellido1, apellido2, doi_titular, \
-              marca, modelo, provincia, municipio, fecha_matriculacion) \
+              marca, modelo, provincia, municipio, localidad, \
+              domicilio_fiscal, codigo_postal, fecha_matriculacion) \
              FROM STDIN WITH (FORMAT text)",
         )
         .context("iniciando COPY")?;
@@ -214,6 +221,9 @@ fn main() -> Result<()> {
             &reg.modelo,
             &reg.provincia,
             &reg.municipio,
+            &reg.localidad,
+            &reg.domicilio_fiscal,
+            &reg.codigo_postal,
             &reg.fecha_matriculacion,
         ] {
             copy_field(field, &mut line);

@@ -16,10 +16,78 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde::Deserialize;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 
 const DATABASE_URL: &str = "postgres://postgres:Postgres@127.0.0.1/dgt";
 const MAX_RESULTADOS: usize = 200;
+
+/// Configuración del servidor, leída del fichero `localizator.conf`
+/// situado junto al ejecutable. Claves admitidas: `ip`, `port`.
+#[derive(Debug)]
+struct Config {
+    ip: IpAddr,
+    port: u16,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            ip: "127.0.0.1".parse().expect("ip por defecto válida"),
+            port: 8008,
+        }
+    }
+}
+
+impl Config {
+    /// Ruta esperada del fichero de configuración: junto al ejecutable.
+    fn path() -> PathBuf {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("localizator.conf")))
+            .unwrap_or_else(|| PathBuf::from("localizator.conf"))
+    }
+
+    /// Carga la configuración; si el fichero no existe, lo crea con los
+    /// valores por defecto. Las claves desconocidas se ignoran.
+    fn load() -> Self {
+        let path = Self::path();
+        let mut cfg = Config::default();
+
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            let def = "# Configuración del servicio Localizator\nip = 127.0.0.1\nport = 8008\n";
+            if std::fs::write(&path, def).is_ok() {
+                println!("Config no encontrada: creado {} con valores por defecto", path.display());
+            } else {
+                println!("Config no encontrada y no se puede crear {}; usando valores por defecto", path.display());
+            }
+            return cfg;
+        };
+
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let (key, value) = (key.trim(), value.trim());
+            match key {
+                "ip" => match value.parse::<IpAddr>() {
+                    Ok(ip) => cfg.ip = ip,
+                    Err(_) => eprintln!("Config: ip inválida '{value}', se ignora"),
+                },
+                "port" => match value.parse::<u16>() {
+                    Ok(port) => cfg.port = port,
+                    Err(_) => eprintln!("Config: port inválido '{value}', se ignora"),
+                },
+                other => eprintln!("Config: clave desconocida '{other}', se ignora"),
+            }
+        }
+        cfg
+    }
+}
 
 // Autenticación básica: admin / localizator (configurable por entorno).
 fn auth_user() -> String {
@@ -89,6 +157,10 @@ struct Resultado {
     marca: Option<String>,
     modelo: Option<String>,
     provincia: Option<String>,
+    municipio: Option<String>,
+    localidad: Option<String>,
+    domicilio_fiscal: Option<String>,
+    codigo_postal: Option<String>,
 }
 
 #[derive(Template)]
@@ -151,7 +223,8 @@ async fn render_busqueda(pool: &PgPool, b: Busqueda) -> axum::response::Response
     // Consulta parametrizada: sólo se filtra por los criterios rellenados.
     let like = |s: &str| format!("%{s}%");
     let sql = format!(
-        "SELECT matricula, nombre, apellido1, apellido2, marca, modelo, provincia \
+        "SELECT matricula, nombre, apellido1, apellido2, marca, modelo, \
+                provincia, municipio, localidad, domicilio_fiscal, codigo_postal \
          FROM dgt.vehiculo \
          WHERE f_unaccent(nombre) ILIKE $1 AND f_unaccent(apellido1) ILIKE $2 \
            AND f_unaccent(apellido2) ILIKE $3 AND f_unaccent(matricula) ILIKE $4 \
@@ -162,7 +235,19 @@ async fn render_busqueda(pool: &PgPool, b: Busqueda) -> axum::response::Response
 
     let q = sqlx::query_as::<
         _,
-        (String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>),
+        (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ),
     >(&sql)
     .bind(like(&nombre))
     .bind(like(&apellido1))
@@ -183,6 +268,10 @@ async fn render_busqueda(pool: &PgPool, b: Busqueda) -> axum::response::Response
                     marca: r.4,
                     modelo: r.5,
                     provincia: r.6,
+                    municipio: r.7,
+                    localidad: r.8,
+                    domicilio_fiscal: r.9,
+                    codigo_postal: r.10,
                 })
                 .collect();
             PaginaResultados {
@@ -208,6 +297,14 @@ async fn render_busqueda(pool: &PgPool, b: Busqueda) -> axum::response::Response
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let cfg = Config::load();
+    println!(
+        "Config: {}:{} (fichero {})",
+        cfg.ip,
+        cfg.port,
+        Config::path().display()
+    );
+
     let pool = PgPoolOptions::new().max_connections(5).connect(DATABASE_URL).await?;
 
     let app = Router::new()
@@ -216,7 +313,7 @@ async fn main() -> anyhow::Result<()> {
         .layer(middleware::from_fn(auth))
         .with_state(pool);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 8008));
+    let addr = SocketAddr::new(cfg.ip, cfg.port);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("Localizator escuchando en http://{addr}");
     axum::serve(listener, app).await?;

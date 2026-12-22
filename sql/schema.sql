@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS dgt.vehiculo (
     modelo              TEXT,
     provincia           TEXT,
     municipio           TEXT,
+    localidad           TEXT,
+    domicilio_fiscal    TEXT,
+    codigo_postal       TEXT,
     fecha_matriculacion TEXT
 );
 
