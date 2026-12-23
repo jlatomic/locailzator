@@ -89,21 +89,56 @@ impl Config {
     }
 }
 
-// Autenticación básica: admin / localizator (configurable por entorno).
-fn auth_user() -> String {
-    std::env::var("LOCALIZATOR_USER").unwrap_or_else(|_| "admin".into())
+// Autenticación básica: credenciales SOLO desde entorno, sin valores por defecto.
+// La contraseña debe tener al menos MIN_PASS_LEN caracteres (se valida en el arranque).
+const MIN_PASS_LEN: usize = 20;
+
+fn credentials() -> anyhow::Result<(String, String)> {
+    let user = std::env::var("LOCALIZATOR_USER").map_err(|_| {
+        anyhow::anyhow!("Falta LOCALIZATOR_USER: la app no arranca sin credenciales explícitas")
+    })?;
+    let pass = std::env::var("LOCALIZATOR_PASS").map_err(|_| {
+        anyhow::anyhow!("Falta LOCALIZATOR_PASS: la app no arranca sin credenciales explícitas")
+    })?;
+    if user.is_empty() {
+        anyhow::bail!("LOCALIZATOR_USER no puede estar vacío");
+    }
+    if pass.len() < MIN_PASS_LEN {
+        anyhow::bail!(
+            "LOCALIZATOR_PASS debe tener al menos {MIN_PASS_LEN} caracteres (tiene {}); genera una larga, p. ej.: openssl rand -base64 24",
+            pass.len()
+        );
+    }
+    Ok((user, pass))
 }
-fn auth_pass() -> String {
-    std::env::var("LOCALIZATOR_PASS").unwrap_or_else(|_| "localizator".into())
+
+/// Comparación en tiempo constante para evitar ataques de timing.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 async fn auth(req: Request, next: Next) -> Response {
-    let expected = format!("Basic {}", B64.encode(format!("{}:{}", auth_user(), auth_pass())));
+    let Ok((user, pass)) = credentials() else {
+        // No debería ocurrir: main() valida antes de escuchar.
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Credenciales no configuradas.",
+        )
+            .into_response();
+    };
+    let expected = format!("Basic {}", B64.encode(format!("{user}:{pass}")));
     let ok = req
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .map(|v| v == expected)
+        .map(|v| ct_eq(v.as_bytes(), expected.as_bytes()))
         .unwrap_or(false);
     if ok {
         next.run(req).await
@@ -304,6 +339,10 @@ async fn main() -> anyhow::Result<()> {
         cfg.port,
         Config::path().display()
     );
+
+    // Validar credenciales ANTES de abrir el puerto: si falta o es débil, no arrancar.
+    let (user, _pass) = credentials()?;
+    println!("Auth: usuario '{}' (contraseña desde LOCALIZATOR_PASS)", user);
 
     let pool = PgPoolOptions::new().max_connections(5).connect(DATABASE_URL).await?;
 

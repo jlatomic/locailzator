@@ -4,3 +4,4 @@ data/*
 
 # Artefactos de compilación de Rust (generados, ~GB)
 /target
+.env
